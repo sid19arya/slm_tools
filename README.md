@@ -68,13 +68,18 @@ print(model.run("Say hi"))  # Hello back!
 
 ### 4. Tool-calling format
 
-For the model to trigger a tool, it must output exactly one block in this format:
+The model must respond with **JSON only** (no other text). The response is a single JSON object with optional keys:
 
-```
-<tool_call>{"name": "echo", "arguments": {"text": "hello"}}</tool_call>
+- **`content`** — plain text to the user (use when not calling a tool or to add a message).
+- **`tool_calls`** — array of `{"name": "<tool_name>", "arguments": {...}}` for tool invocations.
+
+Example:
+
+```json
+{"content": "I'll echo that.", "tool_calls": [{"name": "echo", "arguments": {"text": "hello"}}]}
 ```
 
-The wrapper injects the list of tools and this format into the system prompt. One tool call per model turn.
+The wrapper injects the list of tools and this format into the system prompt. One tool call is processed per model turn (the first in `tool_calls` if multiple are given).
 
 ### 5. Human-in-the-loop (optional)
 

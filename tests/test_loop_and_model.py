@@ -1,5 +1,6 @@
 """Tests for run loop and ModelWrapper (tool execution, HITL)."""
 
+import json
 from slm_tools import ModelWrapper, Tool
 
 
@@ -9,10 +10,10 @@ def test_run_loop_executes_tool():
     def generate(messages):
         call_log.append(len(messages))
         if len(messages) == 2:
-            return '<tool_call>{"name": "echo", "arguments": {"text": "hi"}}</tool_call>'
+            return json.dumps({"tool_calls": [{"name": "echo", "arguments": {"text": "hi"}}]})
         if len(messages) >= 3 and "Tool result:" in messages[-1].get("content", ""):
-            return "Done."
-        return "?"
+            return json.dumps({"content": "Done."})
+        return json.dumps({"content": "?"})
 
     echo = Tool("echo", "Echo", {"text": "str"}, fn=lambda text: text)
     model = ModelWrapper(generate, tools=[echo])
@@ -23,7 +24,7 @@ def test_run_loop_executes_tool():
 
 def test_hitl_reject_returns_model_output():
     def generate(messages):
-        return '<tool_call>{"name": "danger", "arguments": {}}</tool_call>'
+        return json.dumps({"tool_calls": [{"name": "danger", "arguments": {}}]})
 
     danger = Tool("danger", "Danger", {}, fn=lambda: "no")
     approved = []
@@ -39,7 +40,7 @@ def test_hitl_reject_returns_model_output():
         hitl_callback=hitl,
     )
     result = model.run("Do danger")
-    assert "tool_call" in result
+    assert "danger" in result  # final response is the JSON (contains tool_calls / name)
     assert len(approved) == 1
     assert approved[0][0] == "danger"
 
@@ -47,8 +48,8 @@ def test_hitl_reject_returns_model_output():
 def test_hitl_approve_executes():
     def generate(messages):
         if len(messages) == 2:
-            return '<tool_call>{"name": "add", "arguments": {"a": 1, "b": 2}}</tool_call>'
-        return "Sum is 3."
+            return json.dumps({"tool_calls": [{"name": "add", "arguments": {"a": 1, "b": 2}}]})
+        return json.dumps({"content": "Sum is 3."})
 
     add = Tool("add", "Add", {"a": "int", "b": "int"}, fn=lambda a, b: a + b)
     model = ModelWrapper(

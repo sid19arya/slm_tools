@@ -1,10 +1,11 @@
 """Example with human-in-the-loop: approve or reject tool calls."""
 
+import json
 from slm_tools import ModelWrapper, Tool
 
 def mock_generate(messages):
-    # Simulate model that always wants to call get_secret
-    return '<tool_call>{"name": "get_secret", "arguments": {"key": "admin_password"}}</tool_call>'
+    # Simulate model that always wants to call get_secret (JSON-only response)
+    return json.dumps({"tool_calls": [{"name": "get_secret", "arguments": {"key": "admin_password"}}]})
 
 def get_secret(key: str) -> str:
     return f"[secret value for {key}]"

@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from slm_tools.parsing import TOOL_CALL_FORMAT_INSTRUCTION, parse_tool_call
+from slm_tools.parsing import TOOL_CALL_FORMAT_INSTRUCTION, parse_response
 from slm_tools.run_logger import RunLogger
 from slm_tools.tools import Tool
 
@@ -64,15 +64,21 @@ def run_loop(
             last_response = response
             messages.append({"role": "assistant", "content": response})
 
-            parsed = parse_tool_call(response)
-            if parsed is False:
+            parsed = parse_response(response)
+            tool_calls = parsed.get("tool_calls") or []
+            if not tool_calls:
+                final_text = parsed.get("content")
+                if final_text is None:
+                    final_text = response
                 if logger is not None:
                     logger.log_turn(turn, prompt_sent, response)
-                    logger.log_run_end(response)
-                return response
+                    logger.log_run_end(final_text)
+                return final_text
 
-            name = parsed["name"]
-            arguments = parsed["arguments"]
+            # One tool call per turn: use the first
+            parsed_tool = tool_calls[0]
+            name = parsed_tool["name"]
+            arguments = parsed_tool["arguments"]
             hitl_decision: HitlResult | None = None
 
             if name not in tool_by_name:
@@ -81,7 +87,7 @@ def run_loop(
                         turn,
                         prompt_sent,
                         response,
-                        tool_call=dict(parsed),
+                        tool_call=dict(parsed_tool),
                         tool_result=f"Tool '{name}' is not available.",
                     )
                 messages.append(
@@ -97,7 +103,7 @@ def run_loop(
                 hitl_decision = decision
                 if decision == "reject":
                     if logger is not None:
-                        logger.log_turn(turn, prompt_sent, response, tool_call=dict(parsed), hitl_decision=decision)
+                        logger.log_turn(turn, prompt_sent, response, tool_call=dict(parsed_tool), hitl_decision=decision)
                         logger.log_run_end(response)
                     return response
                 if isinstance(decision, tuple) and decision[0] == "edit":
@@ -115,7 +121,7 @@ def run_loop(
                     turn,
                     prompt_sent,
                     response,
-                    tool_call=dict(parsed),
+                    tool_call=dict(parsed_tool),
                     hitl_decision=hitl_decision,
                     tool_result=result_str,
                 )

@@ -68,7 +68,7 @@ def hitl_callback(tool_name: str, arguments: dict) -> str | tuple[str, dict]:
 # -----------------------------------------------------------------------------
 
 def _make_openai_backend(model: str = "gpt-4o-mini"):
-    """Use OpenAI Chat Completions; model is instructed via system prompt to use <tool_call> format."""
+    """Use OpenAI Chat Completions; model is instructed via system prompt to respond with JSON only (content + tool_calls)."""
     try:
         from openai import OpenAI
     except ImportError:
@@ -117,8 +117,8 @@ def _make_mock_backend():
                         args = {"a": 1, "b": 2}
                 except (ValueError, TypeError):
                     args = {"a": 1, "b": 2}
-            return f'<tool_call>{{"name": "{t.name}", "arguments": {json.dumps(args)}}}</tool_call>'
-        return "Done."
+            return json.dumps({"tool_calls": [{"name": t.name, "arguments": args}]})
+        return json.dumps({"content": "Done."})
 
     return generate
 

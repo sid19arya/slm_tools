@@ -1,16 +1,20 @@
-"""Parse model output for tool calls in a single, simple format."""
+"""Parse model output: JSON-only format with optional content and tool_calls."""
 
 import json
 from typing import Literal, TypedDict
 
 
-TOOL_CALL_START = "<tool_call>"
-TOOL_CALL_END = "</tool_call>"
-
-TOOL_CALL_FORMAT_INSTRUCTION = (
-    "To call a tool, output exactly one block in this format: "
-    f"{TOOL_CALL_START}{{\"name\": \"<tool_name>\", \"arguments\": {{...}}}}{TOOL_CALL_END}"
+# Instruction for the agent: respond with JSON only.
+AGENT_RESPONSE_FORMAT_INSTRUCTION = (
+    "You must respond with valid JSON only, no other text. "
+    "Use a single JSON object with optional keys:\n"
+    '- "content": string — plain text to the user (use when not calling a tool or to add a message).\n'
+    '- "tool_calls": array of { "name": string, "arguments": object } — tool invocations (one or more).\n'
+    "Example: {\"content\": \"Hello\", \"tool_calls\": [{\"name\": \"echo\", \"arguments\": {\"text\": \"hi\"}}]}"
 )
+
+# Backward compatibility alias.
+TOOL_CALL_FORMAT_INSTRUCTION = AGENT_RESPONSE_FORMAT_INSTRUCTION
 
 
 class ToolCall(TypedDict):
@@ -20,34 +24,71 @@ class ToolCall(TypedDict):
     arguments: dict
 
 
-def _extract_between_tags(text: str, start_tag: str, end_tag: str) -> str | None:
-    """Extract content between first start_tag and matching end_tag."""
-    i = text.find(start_tag)
-    if i == -1:
+class ParsedResponse(TypedDict, total=False):
+    """Parsed agent response: optional content and optional tool_calls."""
+
+    content: str
+    tool_calls: list[ToolCall]
+
+
+def _normalize_tool_call(raw: object) -> ToolCall | None:
+    """Validate and return a single ToolCall from raw dict, else None."""
+    if not isinstance(raw, dict):
         return None
-    i += len(start_tag)
-    j = text.find(end_tag, i)
-    if j == -1:
+    name = raw.get("name")
+    arguments = raw.get("arguments")
+    if not isinstance(name, str) or not isinstance(arguments, dict):
         return None
-    return text[i:j].strip()
+    return ToolCall(name=name, arguments=arguments)
+
+
+def parse_response(text: str) -> ParsedResponse:
+    """
+    Parse agent output as JSON. Expects an object with optional "content" and "tool_calls".
+
+    - If parsing fails, returns {"content": text, "tool_calls": []} so the output is treated as final text.
+    - "content" is normalized to str or omitted if missing/empty.
+    - "tool_calls" is normalized to a list of ToolCall; invalid entries are skipped.
+    """
+    text = (text or "").strip()
+    if not text:
+        return ParsedResponse(content="", tool_calls=[])
+
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return ParsedResponse(content=text, tool_calls=[])
+
+    if not isinstance(data, dict):
+        return ParsedResponse(content=text, tool_calls=[])
+
+    result: ParsedResponse = {}
+
+    content = data.get("content")
+    if content is not None:
+        result["content"] = str(content)
+
+    raw_calls = data.get("tool_calls")
+    if isinstance(raw_calls, list):
+        tool_calls = []
+        for item in raw_calls:
+            tc = _normalize_tool_call(item)
+            if tc is not None:
+                tool_calls.append(tc)
+        if tool_calls:
+            result["tool_calls"] = tool_calls
+
+    return result
 
 
 def parse_tool_call(text: str) -> Literal[False] | ToolCall:
     """
-    Extract at most one tool call from model output.
+    Parse agent response and return the first tool call if any, else False.
 
-    Format: <tool_call>{"name": "...", "arguments": {...}}</tool_call>
-    If no valid tool call is found, returns False (meaning treat output as final text).
+    Kept for backward compatibility. Prefer parse_response() for full content + tool_calls.
     """
-    content = _extract_between_tags(text, TOOL_CALL_START, TOOL_CALL_END)
-    if content is None:
+    parsed = parse_response(text)
+    tool_calls = parsed.get("tool_calls") or []
+    if not tool_calls:
         return False
-    try:
-        raw = json.loads(content)
-        name = raw.get("name")
-        arguments = raw.get("arguments")
-        if not isinstance(name, str) or not isinstance(arguments, dict):
-            return False
-        return ToolCall(name=name, arguments=arguments)
-    except (json.JSONDecodeError, TypeError):
-        return False
+    return tool_calls[0]
