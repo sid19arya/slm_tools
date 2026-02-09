@@ -114,7 +114,7 @@ See [examples/interactive_cli.py](examples/interactive_cli.py): tool stubs (e.g.
 python examples/interactive_cli.py
 ```
 
-You’ll be asked for a task and whether to use HITL; each tool call then prompts Approve (a), Reject (r), or Edit (e) in the terminal.
+You’ll be asked for a task and whether to use HITL; each tool call then prompts Approve (a), Reject (r), or Edit (e) in the terminal. With `OPENAI_API_KEY` set, the example uses the OpenAI API as the model (our own prompt/parse tool-calling, not OpenAI’s native tools). Install with `pip install openai` or `pip install -e ".[openai]"`.
 
 ### 8. Skills
 

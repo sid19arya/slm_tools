@@ -1,11 +1,13 @@
 """
 Interactive example: task from terminal, tool stubs in code, HITL via terminal.
 
-Edit the TOOL STUBS section below to add more tools; run this file and enter your task.
-HITL prompts you to Approve / Reject / Edit each tool call in the terminal.
+Uses OpenAI API as the model (set OPENAI_API_KEY). We use our own tool-calling
+logic (prompt + parse), not OpenAI's native tools—for playtesting.
+Edit the TOOL STUBS section below to add more tools.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -62,7 +64,32 @@ def hitl_callback(tool_name: str, arguments: dict) -> str | tuple[str, dict]:
 
 
 # -----------------------------------------------------------------------------
-# Mock backend (first turn = tool call for first tool, then "Done.")
+# OpenAI backend (our tool format in prompt; we parse, not OpenAI tools)
+# -----------------------------------------------------------------------------
+
+def _make_openai_backend(model: str = "gpt-4o-mini"):
+    """Use OpenAI Chat Completions; model is instructed via system prompt to use <tool_call> format."""
+    try:
+        from openai import OpenAI
+    except ImportError:
+        raise SystemExit("Install openai: pip install openai (or pip install -e '.[openai]')")
+
+    client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+
+    def generate(messages: list[dict]) -> str:
+        resp = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            temperature=0.2,
+        )
+        content = resp.choices[0].message.content
+        return content or ""
+
+    return generate
+
+
+# -----------------------------------------------------------------------------
+# Mock backend (fallback when no API key: first turn = tool call, then "Done.")
 # -----------------------------------------------------------------------------
 
 def _make_mock_backend():
@@ -80,7 +107,6 @@ def _make_mock_backend():
             args = {k: last_user for k in keys} if keys else {}
             if not args and keys:
                 args = {keys[0]: last_user}
-            # For add, use numbers if the task looks like "2 and 3" or default to 1, 2
             if t.name == "add" and set(keys) >= {"a", "b"}:
                 try:
                     parts = last_user.replace(",", " ").split()
@@ -98,7 +124,7 @@ def _make_mock_backend():
 
 
 def main() -> int:
-    print("slm_tools – interactive example (tools defined in code, HITL in terminal)\n")
+    print("slm_tools – interactive example (tools in code, HITL in terminal)\n")
 
     task = _prompt("Enter your task: ")
     if not task:
@@ -107,8 +133,15 @@ def main() -> int:
 
     use_hitl = _prompt("Use human-in-the-loop? (y/n): ").lower() in ("y", "yes")
 
+    if os.environ.get("OPENAI_API_KEY"):
+        backend = _make_openai_backend()
+        print("Using OpenAI API as model (our tool-calling logic).\n")
+    else:
+        backend = _make_mock_backend()
+        print("No OPENAI_API_KEY set; using mock backend. Set OPENAI_API_KEY to use OpenAI.\n")
+
     model = ModelWrapper(
-        _make_mock_backend(),
+        backend,
         tools=TOOLS,
         human_in_the_loop=use_hitl,
         hitl_callback=hitl_callback if use_hitl else None,
